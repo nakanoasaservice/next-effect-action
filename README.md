@@ -99,6 +99,7 @@ Keep `submitTodo` in the `"use server"` file. The form then also works before Ja
 - `output` is required when the handler returns a value. Without it, returning a value is a type error; use `Effect.asVoid` to discard one.
 - Anything unexpected becomes `InternalError { id }`. The details are logged with `console.error` under the same `id`. Pass `makeActionClient(runtime, { onInternalError: ({ id, action, cause }) => ... })` to log them elsewhere.
 - The runtime is created on the first call and kept. If its layers fail to build, that call returns `InternalError` and the next one creates the runtime again. You can also pass a `ManagedRuntime` you share with other code, but it does not recover: after a failed build, every later call fails too.
+- `provide` also takes a layer: `client.provide(DbLive, { errors: [DbUnavailable] })`. It is built on every action call and released before the call returns, while the runtime's own layers are kept. Use it for connections on Cloudflare Workers, which cannot be reused across requests.
 - The `_tag`s `ValidationError` and `InternalError` are reserved. Declaring an error with one of them is a type error.
 - `redirect()` and `notFound()` work when called inside `Effect.sync`. `Effect.try` and `Effect.tryPromise` catch them as ordinary errors.
 

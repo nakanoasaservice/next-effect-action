@@ -1,5 +1,5 @@
 // Checked by `next build`: each case must stay a type error.
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { authedAction, CurrentUser, publicAction, Todos } from "./clients";
 import { Unauthorized } from "./errors";
 
@@ -69,4 +69,23 @@ export const reservedProvideTag = publicAction.provide(
     // @ts-expect-error
     errors: [ReservedInternal],
   },
+);
+
+export const undeclaredLayerError = publicAction.provide(
+  // @ts-expect-error
+  Layer.effect(CurrentUser, Effect.fail(new Unauthorized())),
+);
+
+export const layerDependencyNotProvided = publicAction.provide(
+  // @ts-expect-error
+  Layer.effect(
+    CurrentUser,
+    Effect.flatMap(CurrentUser, (user) => Effect.succeed(user)),
+  ),
+);
+
+export const reservedLayerTag = publicAction.provide(
+  // @ts-expect-error
+  Layer.succeed(CurrentUser, { id: "u" }),
+  { errors: [ReservedInternal] },
 );

@@ -5,6 +5,7 @@ import {
   Data,
   Effect,
   Exit,
+  Layer,
   ManagedRuntime,
   Option,
   Schema,
@@ -59,6 +60,16 @@ export interface ActionClientOptions {
 }
 
 export interface ActionClient<R, Errors extends ErrorCodecs> {
+  /**
+   * Builds the layer on every action call and releases it before the call
+   * returns. For services that must not outlive a request, such as a database
+   * connection on Cloudflare Workers.
+   */
+  provide<A, const Es extends ErrorCodecs = readonly []>(
+    layer: Layer.Layer<A, Es[number]["Type"], R>,
+    options?: { readonly errors?: Es & NoReservedTags<Es> },
+  ): ActionClient<R | A, readonly [...Errors, ...Es]>;
+
   /**
    * Builds a service on every request and passes it to later `provide` calls
    * and to the handler. Plays the role middleware plays in other libraries.
@@ -129,13 +140,23 @@ const makeClient = <R, Errors extends ErrorCodecs>(
   wrap: (effect: Effect.Effect<any, any, any>) => Effect.Effect<any, any, any>,
   clientErrors: Errors,
 ): ActionClient<R, Errors> => ({
-  provide: (key, make, options) =>
-    makeClient(
+  provide: (...args: ReadonlyArray<any>) => {
+    const [provideTo, options] = Layer.isLayer(args[0])
+      ? [
+          // `local`: build it even if the runtime already holds the same layer.
+          Effect.provide(args[0] as Layer.Layer<any, any, any>, {
+            local: true,
+          }),
+          args[1],
+        ]
+      : [Effect.provideServiceEffect(args[0], args[1]), args[2]];
+    return makeClient<any, any>(
       getRuntime,
       onInternalError,
-      (effect) => wrap(Effect.provideServiceEffect(effect, key, make)),
-      [...clientErrors, ...(options?.errors ?? [])] as any,
-    ),
+      (effect) => wrap(provideTo(effect)),
+      [...clientErrors, ...(options?.errors ?? [])],
+    );
+  },
 
   action: (config, handler) => {
     const decode = Schema.decodeUnknownEffect(config.input, { errors: "all" });
