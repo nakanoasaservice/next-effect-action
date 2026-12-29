@@ -89,3 +89,41 @@ export const reservedLayerTag = publicAction.provide(
   Layer.succeed(CurrentUser, { id: "u" }),
   { errors: [ReservedInternal] },
 );
+
+export const outputNotSendable = publicAction.action(
+  {
+    name: "g",
+    input: Schema.String,
+    // @ts-expect-error
+    output: Schema.Struct({ a: Schema.Array(Schema.Option(Schema.String)) }),
+  },
+  () => Effect.never,
+);
+
+class NotSendable extends Schema.TaggedError<NotSendable>()("NotSendable", {
+  at: Schema.DateTimeUtc,
+}) {}
+
+export const errorNotSendable = publicAction.action(
+  {
+    name: "h",
+    input: Schema.String,
+    // @ts-expect-error
+    errors: [Unauthorized, NotSendable],
+  },
+  () => Effect.void,
+);
+
+// Must compile: everything here encodes to a value React can send.
+class Entry extends Schema.Class<Entry>("Entry")({
+  id: Schema.String.pipe(Schema.brand("EntryId")),
+  at: Schema.Date,
+  nickname: Schema.OptionFromNullOr(Schema.String),
+  scores: Schema.ReadonlyMap(Schema.String, Schema.BigInt),
+  extra: Schema.optional(Schema.Json),
+}) {}
+
+export const sendable = publicAction.action(
+  { name: "i", input: Schema.String, output: Schema.Array(Entry) },
+  () => Effect.never,
+);
