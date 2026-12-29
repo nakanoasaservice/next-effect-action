@@ -197,3 +197,25 @@ test("a declared layer error reaches the client", async () => {
   expect(await action()).toEqual({ ok: false, error: { _tag: "Down" } });
   expect(await action()).toEqual({ ok: true, value: 2 });
 });
+
+test("a declared error of the runtime's own layer reaches the client unlogged", async () => {
+  let builds = 0;
+  const seen: Array<string> = [];
+  const db = Layer.effect(
+    Db,
+    Effect.suspend(() =>
+      ++builds === 1 ? Effect.fail(new Down()) : Effect.succeed({ attempt: 2 }),
+    ),
+  ).pipe(Layer.tapError((e) => Effect.sync(() => seen.push(e._tag))));
+  const onInternalError = vi.fn();
+  const action = makeActionClient(() => ManagedRuntime.make(db), {
+    onInternalError,
+  }).action({ ...readAttempt, errors: [Down] }, () =>
+    Effect.map(Db, (db) => db.attempt),
+  );
+
+  expect(await action()).toEqual({ ok: false, error: { _tag: "Down" } });
+  expect(onInternalError).not.toHaveBeenCalled();
+  expect(seen).toEqual(["Down"]);
+  expect(await action()).toEqual({ ok: true, value: 2 });
+});
