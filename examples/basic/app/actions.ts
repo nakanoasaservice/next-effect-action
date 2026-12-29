@@ -47,3 +47,39 @@ export const als = authedAction.action(
     return { before: user.id, after: c.get("session")?.value ?? "LOST" };
   }),
 );
+
+const createTodoFromForm = publicAction.action(
+  {
+    name: "createTodoFromForm",
+    input: Schema.fromFormData(
+      Schema.toCodecStringTree(
+        Schema.Struct({
+          title: Schema.NonEmptyString,
+          priority: Schema.Int,
+          tags: Schema.optional(Schema.Array(Schema.String)),
+        }),
+      ),
+    ),
+    output: Schema.Struct({
+      title: Schema.String,
+      priority: Schema.Number,
+      tags: Schema.Array(Schema.String),
+    }),
+    errors: [TitleTaken],
+  },
+  Effect.fnUntraced(function* ({ title, priority, tags = [] }) {
+    const todos = yield* Todos;
+    yield* todos.create("guest", title);
+    return { title, priority, tags };
+  }),
+);
+
+// useActionState passes the previous state first. React empties the form after
+// every submit, so return what the page needs to fill it again.
+export const submitTodo = async (_prev: unknown, form: FormData) => {
+  const title = form.get("title");
+  return {
+    result: await createTodoFromForm(form),
+    title: typeof title === "string" ? title : "",
+  };
+};
