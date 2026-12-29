@@ -16,7 +16,10 @@
     "url": "git+https://github.com/nakanoasaservice/next-effect-action.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "examples/basic/app",
+    "examples/basic/lib",
+    "!examples/basic/lib/typetest.ts"
   ],
   "type": "module",
   "sideEffects": false,
