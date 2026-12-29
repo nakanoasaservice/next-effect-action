@@ -36,6 +36,12 @@ type NoReservedTags<Es extends ErrorCodecs> = {
     : "This _tag is reserved for a built-in error";
 };
 
+/**
+ * TypeScript lets an effect that returns a value pass as `Effect<void>`, which
+ * would silently drop the value. It does not for `Effect<void | undefined>`.
+ */
+type Returned<A> = [void] extends [A] ? A | undefined : A;
+
 type AnyRuntime = ManagedRuntime.ManagedRuntime<any, any>;
 type GetRuntime = () => Promise<Exit.Exit<AnyRuntime, unknown>>;
 
@@ -72,12 +78,13 @@ export interface ActionClient<R, Errors extends ErrorCodecs> {
     config: {
       readonly name: string;
       readonly input: I;
+      /** Required when the handler returns a value. */
       readonly output?: O;
       readonly errors?: Es & NoReservedTags<Es>;
     },
     handler: (
       input: I["Type"],
-    ) => Effect.Effect<O["Type"], Es[number]["Type"], R>,
+    ) => Effect.Effect<Returned<O["Type"]>, Es[number]["Type"], R>,
   ): (
     input: I["Encoded"],
   ) => Promise<
