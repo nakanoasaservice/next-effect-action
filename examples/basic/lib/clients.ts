@@ -41,8 +41,9 @@ const authenticate = Effect.gen(function* () {
   return { id: session };
 });
 
-const runtime = ManagedRuntime.make(TodosLive);
-export const publicAction = makeActionClient(runtime);
+export const publicAction = makeActionClient(() =>
+  ManagedRuntime.make(TodosLive),
+);
 export const authedAction = publicAction.provide(CurrentUser, authenticate, {
   errors: [Unauthorized],
 });

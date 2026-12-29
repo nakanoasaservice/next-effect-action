@@ -34,7 +34,8 @@
     "build": "vp pack",
     "check": "vp check",
     "check:fix": "vp check --fix",
-    "test": "vp run --fail-if-no-match --filter './examples/*' test"
+    "test": "vp test run",
+    "test:example": "vp run --fail-if-no-match --filter './examples/*' test"
   },
   "dependencies": {
     "server-only": "0.0.1"

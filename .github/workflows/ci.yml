@@ -34,8 +34,11 @@ jobs:
       - name: Check formatting, lint and types
         run: vp check
 
+      - name: Run tests
+        run: vp test run
+
       - name: Build and test the example
-        run: vp run test
+        run: vp run test:example
 
       - name: Check npm package contents
         run: npm pack --dry-run

@@ -8,6 +8,7 @@ export default defineConfig({
     target: "es2022",
     dts: true,
   },
+  test: { include: ["src/**/*.test.ts"] },
   lint: {
     options: { typeAware: true, typeCheck: true },
     ignorePatterns: ["dist/**", "**/.next/**"],

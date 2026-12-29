@@ -22,6 +22,36 @@ type ErrorCodec = Schema.ConstraintCodec<
 >;
 type ErrorCodecs = ReadonlyArray<ErrorCodec>;
 
+type ReservedTag = (ValidationError | InternalError)["_tag"];
+
+/** Clients could not tell a declared error with a built-in `_tag` from the built-in error. */
+type NoReservedTags<Es extends ErrorCodecs> = {
+  readonly [K in keyof Es]: [
+    Extract<
+      Es[K]["Encoded"] extends { readonly _tag: infer Tag } ? Tag : never,
+      ReservedTag
+    >,
+  ] extends [never]
+    ? Es[K]
+    : "This _tag is reserved for a built-in error";
+};
+
+type AnyRuntime = ManagedRuntime.ManagedRuntime<any, any>;
+type GetRuntime = () => Promise<Exit.Exit<AnyRuntime, unknown>>;
+
+export interface ActionClientOptions {
+  /**
+   * Called for every `InternalError` instead of `console.error`. `id` is the one
+   * the client receives. Must not throw.
+   */
+  readonly onInternalError?: (details: {
+    readonly id: string;
+    /** The `name` of the action. */
+    readonly action: string;
+    readonly cause: Cause.Cause<unknown>;
+  }) => void;
+}
+
 export interface ActionClient<R, Errors extends ErrorCodecs> {
   /**
    * Builds a service on every request and passes it to later `provide` calls
@@ -30,7 +60,7 @@ export interface ActionClient<R, Errors extends ErrorCodecs> {
   provide<Id, S, const Es extends ErrorCodecs = readonly []>(
     key: Context.Key<Id, S>,
     make: Effect.Effect<S, Es[number]["Type"], R>,
-    options?: { readonly errors?: Es },
+    options?: { readonly errors?: Es & NoReservedTags<Es> },
   ): ActionClient<R | Id, readonly [...Errors, ...Es]>;
 
   /** Creates a Server Action. Errors not declared in `errors` are type errors. */
@@ -43,7 +73,7 @@ export interface ActionClient<R, Errors extends ErrorCodecs> {
       readonly name: string;
       readonly input: I;
       readonly output?: O;
-      readonly errors?: Es;
+      readonly errors?: Es & NoReservedTags<Es>;
     },
     handler: (
       input: I["Type"],
@@ -69,14 +99,33 @@ const toValidationError = (issue: SchemaIssue.Issue): ValidationError => ({
   })),
 });
 
+/**
+ * A ManagedRuntime keeps returning the failure of its first layer build, so the
+ * next call creates another. The failed build has already released its resources.
+ */
+const recreateOnFailure = (make: () => AnyRuntime): GetRuntime => {
+  let current: ReturnType<GetRuntime> | undefined;
+  const build = Effect.suspend(() => {
+    const runtime = make();
+    return Effect.as(runtime.contextEffect, runtime);
+  });
+  return () =>
+    (current ??= Effect.runPromiseExit(build).then((exit) => {
+      if (Exit.isFailure(exit)) current = undefined;
+      return exit;
+    }));
+};
+
 const makeClient = <R, Errors extends ErrorCodecs>(
-  runtime: ManagedRuntime.ManagedRuntime<any, any>,
+  getRuntime: GetRuntime,
+  onInternalError: NonNullable<ActionClientOptions["onInternalError"]>,
   wrap: (effect: Effect.Effect<any, any, any>) => Effect.Effect<any, any, any>,
   clientErrors: Errors,
 ): ActionClient<R, Errors> => ({
   provide: (key, make, options) =>
     makeClient(
-      runtime,
+      getRuntime,
+      onInternalError,
       (effect) => wrap(Effect.provideServiceEffect(effect, key, make)),
       [...clientErrors, ...(options?.errors ?? [])] as any,
     ),
@@ -103,7 +152,10 @@ const makeClient = <R, Errors extends ErrorCodecs>(
       ).pipe(Effect.withSpan(`action.${config.name}`));
 
     return async (input) => {
-      const exit = await runtime.runPromiseExit(program(input));
+      const runtime = await getRuntime();
+      const exit = Exit.isSuccess(runtime)
+        ? await runtime.value.runPromiseExit(program(input))
+        : runtime;
       if (Exit.isSuccess(exit)) return { ok: true, value: exit.value };
 
       // Rethrow so that redirect() and notFound() reach Next.js.
@@ -120,19 +172,31 @@ const makeClient = <R, Errors extends ErrorCodecs>(
           return { ok: false, error: encoded.value as any };
       }
 
-      const error: InternalError = {
-        _tag: "InternalError",
-        id: crypto.randomUUID(),
-      };
-      console.error(
-        `[action.${config.name}] ${error.id}`,
-        Cause.pretty(exit.cause),
-      );
-      return { ok: false, error };
+      const id = crypto.randomUUID();
+      onInternalError({ id, action: config.name, cause: exit.cause });
+      return { ok: false, error: { _tag: "InternalError", id } };
     };
   },
 });
 
+/**
+ * Pass a function to have the runtime created on the first call, and created
+ * again if its layers fail to build. A ManagedRuntime passed directly is used
+ * as is: once its layers fail to build, every later call fails too.
+ */
 export const makeActionClient = <R, ER>(
-  runtime: ManagedRuntime.ManagedRuntime<R, ER>,
-): ActionClient<R, readonly []> => makeClient(runtime, (effect) => effect, []);
+  runtime:
+    | ManagedRuntime.ManagedRuntime<R, ER>
+    | (() => ManagedRuntime.ManagedRuntime<R, ER>),
+  options?: ActionClientOptions,
+): ActionClient<R, readonly []> =>
+  makeClient(
+    typeof runtime === "function"
+      ? recreateOnFailure(runtime)
+      : () => Promise.resolve(Exit.succeed(runtime)),
+    options?.onInternalError ??
+      (({ id, action, cause }) =>
+        console.error(`[action.${action}] ${id}`, Cause.pretty(cause))),
+    (effect) => effect,
+    [],
+  );

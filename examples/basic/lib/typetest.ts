@@ -26,3 +26,41 @@ export const undeclaredProvideError = publicAction.provide(
   // @ts-expect-error
   Effect.fail(new Unauthorized()),
 );
+
+class ReservedValidation extends Schema.TaggedError<ReservedValidation>()(
+  "ValidationError",
+  {},
+) {}
+class ReservedInternal extends Schema.TaggedError<ReservedInternal>()(
+  "InternalError",
+  {},
+) {}
+
+export const reservedHandlerTag = publicAction.action(
+  {
+    name: "e",
+    input: Schema.String,
+    // @ts-expect-error
+    errors: [ReservedValidation],
+  },
+  () => Effect.void,
+);
+
+export const reservedTagInUnion = publicAction.action(
+  {
+    name: "f",
+    input: Schema.String,
+    // @ts-expect-error
+    errors: [Unauthorized, Schema.Union([Unauthorized, ReservedInternal])],
+  },
+  () => Effect.void,
+);
+
+export const reservedProvideTag = publicAction.provide(
+  CurrentUser,
+  Effect.succeed({ id: "u" }),
+  {
+    // @ts-expect-error
+    errors: [ReservedInternal],
+  },
+);

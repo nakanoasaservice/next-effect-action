@@ -1,0 +1,111 @@
+import { Cause, Context, Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { afterEach, expect, test, vi } from "vite-plus/test";
+import { makeActionClient } from "./server.ts";
+
+vi.mock("server-only", () => ({}));
+
+class Pool extends Context.Service<Pool, number>()("Pool") {}
+class Db extends Context.Service<Db, { readonly attempt: number }>()("Db") {}
+
+/** Opens a pool in one layer, then fails to connect in another until `succeedsAt`. */
+const flakyDb = (succeedsAt: number) => {
+  const pools = { opened: 0, closed: 0 };
+  const pool = Layer.effect(
+    Pool,
+    Effect.acquireRelease(
+      Effect.sync(() => ++pools.opened),
+      () => Effect.sync(() => pools.closed++),
+    ),
+  );
+  const db = Layer.effect(
+    Db,
+    Effect.gen(function* () {
+      const attempt = yield* Pool;
+      yield* Effect.sleep("5 millis");
+      if (attempt < succeedsAt) return yield* Effect.fail("ECONNREFUSED");
+      return { attempt };
+    }),
+  );
+  const layer = Layer.provide(db, pool);
+  return { pools, make: () => ManagedRuntime.make(layer) };
+};
+
+const readAttempt = { name: "db", input: Schema.Void, output: Schema.Number };
+const internalError = {
+  ok: false,
+  error: { _tag: "InternalError", id: expect.any(String) },
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+test("a runtime function recovers from a failed layer build", async () => {
+  const { pools, make } = flakyDb(3);
+  const action = makeActionClient(make, {
+    onInternalError: () => {},
+  }).action(readAttempt, () => Effect.map(Db, (db) => db.attempt));
+
+  // Concurrent calls share one build, and a failed build closes its pool.
+  expect(await Promise.all([action(), action(), action()])).toEqual([
+    internalError,
+    internalError,
+    internalError,
+  ]);
+  expect(pools).toEqual({ opened: 1, closed: 1 });
+
+  expect(await action()).toEqual(internalError);
+  expect(pools).toEqual({ opened: 2, closed: 2 });
+
+  // A successful build is kept.
+  expect(await action()).toEqual({ ok: true, value: 3 });
+  expect(await action()).toEqual({ ok: true, value: 3 });
+  expect(pools).toEqual({ opened: 3, closed: 2 });
+});
+
+test("a runtime function that throws is an InternalError, then recovers", async () => {
+  const { make } = flakyDb(1);
+  let calls = 0;
+  const causes: Array<string> = [];
+  const action = makeActionClient(
+    () => {
+      if (++calls === 1) throw new Error("DATABASE_URL is not set");
+      return make();
+    },
+    { onInternalError: ({ cause }) => causes.push(Cause.pretty(cause)) },
+  ).action(readAttempt, () => Effect.map(Db, (db) => db.attempt));
+
+  expect(await action()).toEqual(internalError);
+  expect(causes).toEqual([expect.stringContaining("DATABASE_URL is not set")]);
+  expect(await action()).toEqual({ ok: true, value: 1 });
+});
+
+test("onInternalError replaces console.error, also after provide", async () => {
+  const consoleError = vi.spyOn(console, "error").mockReturnValue();
+  const onInternalError = vi.fn();
+  const defect = new Error("secret");
+  const result = await makeActionClient(ManagedRuntime.make(Layer.empty), {
+    onInternalError,
+  })
+    .provide(Db, Effect.succeed({ attempt: 0 }))
+    .action({ name: "boom", input: Schema.Void }, () => Effect.die(defect))();
+
+  expect(result).toEqual(internalError);
+  expect(onInternalError).toHaveBeenCalledExactlyOnceWith({
+    id: !result.ok && result.error._tag === "InternalError" && result.error.id,
+    action: "boom",
+    cause: expect.anything(),
+  });
+  expect(Cause.squash(onInternalError.mock.calls[0]![0].cause)).toBe(defect);
+  expect(consoleError).not.toHaveBeenCalled();
+});
+
+test("console.error is the default", async () => {
+  const consoleError = vi.spyOn(console, "error").mockReturnValue();
+  await makeActionClient(ManagedRuntime.make(Layer.empty)).action(
+    { name: "boom", input: Schema.Void },
+    () => Effect.die(new Error("secret")),
+  )();
+  expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/^\[action\.boom\] [0-9a-f-]{36}$/),
+    expect.stringContaining("secret"),
+  );
+});

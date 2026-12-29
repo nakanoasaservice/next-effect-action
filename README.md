@@ -6,14 +6,16 @@ Type-safe Next.js Server Actions for Effect 4, with no Effect code in the client
 
 ## Usage
 
-Create a client from a `ManagedRuntime`. `provide` builds a service on every request, such as the signed-in user:
+Create a client from a function that makes a `ManagedRuntime`. `provide` builds a service on every request, such as the signed-in user:
 
 ```ts
 // lib/clients.ts
 import "server-only";
 import { makeActionClient } from "@nakanoaas/next-effect-action/server";
 
-export const publicAction = makeActionClient(runtime);
+export const publicAction = makeActionClient(() =>
+  ManagedRuntime.make(AppLive),
+);
 export const authedAction = publicAction.provide(CurrentUser, authenticate, {
   errors: [Unauthorized],
 });
@@ -57,7 +59,9 @@ See [`examples/basic`](examples/basic) for the full app.
 
 - Steps run in this order: `provide`, input validation, handler, output encoding. Unauthenticated callers never see validation results.
 - Outputs and declared errors are encoded with their schemas before they are returned.
-- Anything unexpected becomes `InternalError { id }`. The details are logged on the server under the same `id`.
+- Anything unexpected becomes `InternalError { id }`. The details are logged with `console.error` under the same `id`. Pass `makeActionClient(runtime, { onInternalError: ({ id, action, cause }) => ... })` to log them elsewhere.
+- The runtime is created on the first call and kept. If its layers fail to build, that call returns `InternalError` and the next one creates the runtime again. You can also pass a `ManagedRuntime` you share with other code, but it does not recover: after a failed build, every later call fails too.
+- The `_tag`s `ValidationError` and `InternalError` are reserved. Declaring an error with one of them is a type error.
 - `redirect()` and `notFound()` work when called inside `Effect.sync`. `Effect.try` and `Effect.tryPromise` catch them as ordinary errors.
 
 ## Requirements
@@ -71,6 +75,7 @@ pnpm install
 pnpm build # the example uses the built package
 pnpm check
 pnpm test
+pnpm test:example
 ```
 
 ## License
