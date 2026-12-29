@@ -1,6 +1,6 @@
 {
   "name": "@nakanoaas/next-effect-action",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Type-safe Next.js Server Actions for Effect 4, with no Effect code in the client bundle.",
   "keywords": [
     "effect",

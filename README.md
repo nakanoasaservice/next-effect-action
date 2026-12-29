@@ -2,7 +2,11 @@
 
 Type-safe Next.js Server Actions for Effect 4, with no Effect code in the client bundle.
 
-> Experimental. Not published to npm yet, and the API may change.
+> Experimental. The API may change before 1.0.
+
+```sh
+npm install @nakanoaas/next-effect-action effect
+```
 
 ## Usage
 
