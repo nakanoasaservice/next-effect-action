@@ -58,7 +58,8 @@ See [`examples/basic`](examples/basic) for the full app.
 ## Behavior
 
 - Steps run in this order: `provide`, input validation, handler, output encoding. Unauthenticated callers never see validation results.
-- Outputs and declared errors are encoded with their schemas before they are returned.
+- Outputs and declared errors are encoded with their schemas before they are returned. Fields that are not in `output` are dropped.
+- `output` is required when the handler returns a value. Without it, returning a value is a type error; use `Effect.asVoid` to discard one.
 - Anything unexpected becomes `InternalError { id }`. The details are logged with `console.error` under the same `id`. Pass `makeActionClient(runtime, { onInternalError: ({ id, action, cause }) => ... })` to log them elsewhere.
 - The runtime is created on the first call and kept. If its layers fail to build, that call returns `InternalError` and the next one creates the runtime again. You can also pass a `ManagedRuntime` you share with other code, but it does not recover: after a failed build, every later call fails too.
 - The `_tag`s `ValidationError` and `InternalError` are reserved. Declaring an error with one of them is a type error.

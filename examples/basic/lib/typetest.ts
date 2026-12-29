@@ -21,6 +21,12 @@ export const wrongOutput = publicAction.action(
   () => Effect.succeed("x"),
 );
 
+export const outputNotDeclared = publicAction.action(
+  { name: "d", input: Schema.String },
+  // @ts-expect-error
+  () => Effect.succeed({ id: 1 }),
+);
+
 export const undeclaredProvideError = publicAction.provide(
   CurrentUser,
   // @ts-expect-error
