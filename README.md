@@ -55,6 +55,43 @@ if (result.ok) {
 
 See [`examples/basic`](examples/basic) for the full app.
 
+## Forms
+
+Decode `FormData` with `Schema.fromFormData`, and add a function that takes the previous state for `useActionState`:
+
+```ts
+// app/actions.ts
+"use server";
+
+const createTodo = publicAction.action(
+  {
+    name: "createTodo",
+    input: Schema.fromFormData(
+      Schema.toCodecStringTree(
+        Schema.Struct({ title: Schema.NonEmptyString, priority: Schema.Int }),
+      ),
+    ),
+    // ...
+  },
+  // ...
+);
+
+export const submitTodo = async (_prev: unknown, form: FormData) =>
+  createTodo(form);
+```
+
+```tsx
+const [result, submit] = useActionState(submitTodo, null);
+return <form action={submit}>...</form>;
+```
+
+Keep `submitTodo` in the `"use server"` file. The form then also works before JavaScript loads, which a function written in the client component does not.
+
+- Name a field that can have several values `tags[]`. With `tags`, a single value is not decoded as an array.
+- A checkbox sends `"on"` or nothing, so decode it with `Schema.optional(Schema.Literal("on"))`.
+- `Schema.toCodecStringTree` does not accept files. For a form with a file, leave it out and decode each field from a string. `Schema.FiniteFromString` rejects `"abc"` but reads an empty field as `0`.
+- React empties the form after every submit. To keep the values after an error, return them from `submitTodo` and pass them to `defaultValue`, as [`examples/basic/app/form`](examples/basic/app/form/page.tsx) does.
+
 ## Behavior
 
 - Steps run in this order: `provide`, input validation, handler, output encoding. Unauthenticated callers never see validation results.

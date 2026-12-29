@@ -25,6 +25,10 @@ await new Promise((resolve, reject) => {
   server.on("exit", () => reject(new Error("next start exited early")));
 });
 
+const readResult = async (res) => {
+  const line = (await res.text()).split("\n").find((l) => l.startsWith("1:"));
+  return line ? JSON.parse(line.slice(2)) : undefined;
+};
 const call = async (name, args, session) => {
   const res = await fetch(`http://localhost:${port}/`, {
     method: "POST",
@@ -36,11 +40,40 @@ const call = async (name, args, session) => {
     },
     body: JSON.stringify(args),
   });
-  const line = (await res.text()).split("\n").find((l) => l.startsWith("1:"));
   return {
     redirect: res.headers.get("x-action-redirect"),
-    result: line ? JSON.parse(line.slice(2)) : undefined,
+    result: await readResult(res),
   };
+};
+
+const formUrl = `http://localhost:${port}/form`;
+const attribute = (html, pattern) =>
+  html.match(pattern)?.[1]?.replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+const submitForm = {
+  // The body React sends for the arguments [null, FormData].
+  "with JavaScript": async (fields) => {
+    const body = new FormData();
+    for (const [name, value] of fields) body.append(`_1_${name}`, value);
+    body.append("0", '[null,"$K1"]');
+    const headers = { "Next-Action": ids.submitTodo };
+    return readResult(await fetch(formUrl, { method: "POST", headers, body }));
+  },
+  // The browser posts the hidden inputs React rendered and gets a page back.
+  "without JavaScript": async (fields) => {
+    const body = new FormData();
+    const page = await (await fetch(formUrl)).text();
+    for (const [input] of page.matchAll(/<input type="hidden"[^>]*>/g))
+      body.append(
+        attribute(input, /name="([^"]*)"/),
+        attribute(input, /value="([^"]*)"/) ?? "",
+      );
+    for (const [name, value] of fields) body.append(name, value);
+    const html = await (await fetch(formUrl, { method: "POST", body })).text();
+    return {
+      result: JSON.parse(attribute(html, /<output>([^<]*)</)),
+      title: attribute(html, /name="title" value="([^"]*)"/),
+    };
+  },
 };
 const check = async (label, fn) => {
   await fn();
@@ -99,6 +132,28 @@ await check("cookies() do not mix between concurrent requests", async () => {
     );
   }
 });
+for (const [mode, submit] of Object.entries(submitForm))
+  await check(`forms work ${mode}`, async () => {
+    const valid = [
+      ["title", "a"],
+      ["priority", "2"],
+      ["tags[]", "home"],
+    ];
+    assert.deepEqual((await submit(valid)).result, {
+      ok: true,
+      value: { title: "a", priority: 2, tags: ["home"] },
+    });
+    const { result, title } = await submit([
+      ["title", "kept"],
+      ["priority", "abc"],
+    ]);
+    assert.equal(result.error._tag, "ValidationError");
+    assert.deepEqual(
+      result.error.issues.map((i) => i.path),
+      [["priority"]],
+    );
+    assert.equal(title, "kept");
+  });
 await check("effect stays out of the client bundle", () => {
   const hasEffect = (dir) =>
     globSync(`${root}/.next/${dir}/**/*.js`).some((f) =>
