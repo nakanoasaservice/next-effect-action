@@ -1,0 +1,62 @@
+{
+  "name": "@nakanoaas/next-effect-action",
+  "version": "0.0.0",
+  "description": "Type-safe Next.js Server Actions for Effect 4, with no Effect code in the client bundle.",
+  "keywords": [
+    "effect",
+    "nextjs",
+    "server-actions"
+  ],
+  "bugs": {
+    "url": "https://github.com/nakanoasaservice/next-effect-action/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nakanoasaservice/next-effect-action.git"
+  },
+  "files": [
+    "dist"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
+    }
+  },
+  "scripts": {
+    "build": "vp pack",
+    "check": "vp check",
+    "check:fix": "vp check --fix",
+    "test": "vp run --fail-if-no-match --filter './examples/*' test"
+  },
+  "dependencies": {
+    "server-only": "0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "effect": "catalog:",
+    "next": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite-plus": "1.11.1"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.2",
+    "next": "^16.5.3"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.22.1"
+    }
+  },
+  "packageManager": "pnpm@12.21.0"
+}
