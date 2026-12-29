@@ -33,7 +33,7 @@ type NoReservedTags<Es extends ErrorCodecs> = {
       ReservedTag
     >,
   ] extends [never]
-    ? Es[K]
+    ? Es[K] & SendableSchema<Es[K]>
     : "This _tag is reserved for a built-in error";
 };
 
@@ -42,6 +42,42 @@ type NoReservedTags<Es extends ErrorCodecs> = {
  * would silently drop the value. It does not for `Effect<void | undefined>`.
  */
 type Returned<A> = [void] extends [A] ? A | undefined : A;
+
+/** `T` with every part that React cannot send to the client replaced by a message. */
+type Sendable<T> = unknown extends T
+  ? T
+  : T extends
+        | string
+        | number
+        | bigint
+        | boolean
+        | null
+        | undefined
+        | void
+        | Date
+        | Blob
+        | FormData
+        | ArrayBuffer
+        | ArrayBufferView
+    ? T
+    : T extends symbol | ((...args: any) => any)
+      ? NotSendable
+      : T extends ReadonlyMap<infer K, infer V>
+        ? ReadonlyMap<Sendable<K>, Sendable<V>>
+        : T extends ReadonlySet<infer A>
+          ? ReadonlySet<Sendable<A>>
+          : T extends ReadonlyArray<infer A>
+            ? ReadonlyArray<Sendable<A>>
+            : [keyof T & symbol] extends [never]
+              ? { readonly [K in keyof T]: Sendable<T[K]> }
+              : NotSendable;
+type NotSendable = "React cannot send this value to the client";
+
+type SendableSchema<S extends Codec> = [S["Encoded"]] extends [
+  Sendable<S["Encoded"]>,
+]
+  ? unknown
+  : "The encoded value cannot be sent to the client. Use a schema that encodes to a plain value, such as OptionFromNullOr";
 
 type AnyRuntime = ManagedRuntime.ManagedRuntime<any, any>;
 type GetRuntime = () => Promise<Exit.Exit<AnyRuntime, unknown>>;
@@ -90,7 +126,7 @@ export interface ActionClient<R, Errors extends ErrorCodecs> {
       readonly name: string;
       readonly input: I;
       /** Required when the handler returns a value. */
-      readonly output?: O;
+      readonly output?: O & SendableSchema<O>;
       readonly errors?: Es & NoReservedTags<Es>;
     },
     handler: (

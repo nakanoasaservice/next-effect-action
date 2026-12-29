@@ -96,6 +96,7 @@ Keep `submitTodo` in the `"use server"` file. The form then also works before Ja
 
 - Steps run in this order: `provide`, input validation, handler, output encoding. Unauthenticated callers never see validation results.
 - Outputs and declared errors are encoded with their schemas before they are returned. Fields that are not in `output` are dropped.
+- An `output` or error whose encoded form React cannot send, such as `Schema.Option` or `Schema.DateTimeUtc`, is a type error. Use a schema that encodes to a plain value, such as `Schema.OptionFromNullOr` or `Schema.DateTimeUtcFromString`. Two cases are not caught: class instances kept as they are (`Schema.toType(User)`), and `Schema.Unknown` or `Schema.Any`.
 - `output` is required when the handler returns a value. Without it, returning a value is a type error; use `Effect.asVoid` to discard one.
 - Anything unexpected becomes `InternalError { id }`. The details are logged with `console.error` under the same `id`. Pass `makeActionClient(runtime, { onInternalError: ({ id, action, cause }) => ... })` to log them elsewhere.
 - The runtime is created on the first call and kept. If its layers fail to build, that call returns `InternalError` and the next one creates the runtime again. You can also pass a `ManagedRuntime` you share with other code, but it does not recover: after a failed build, every later call fails too.
